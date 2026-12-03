@@ -1554,13 +1554,20 @@ function renderCleaner() {
             <span class="eyebrow muted">${state.proMode ? '01 / Fichiers temporaires & caches' : 'Fichiers temporaires & caches'}</span>
             <p class="page-subtitle" style="margin-top:2px">Tes fichiers personnels (Documents, Photos, Bureau) ne sont jamais touchés</p>
           </div>
-          ${cleanableFileBytes > 0 ? `
-            <button class="btn ${obsoleteCount > 0 && isAdmin ? 'btn-outline' : 'btn-primary'}" id="btnRunFileClean" ${state.busyAction ? 'disabled' : ''}>
-              ${ICONS.trash} ${state.busyAction === 'clean-files' ? 'Nettoyage...' : `Nettoyer les fichiers (${esc(formatBytesShort(cleanableFileBytes))})`}
-            </button>
-          ` : `
-            <span class="badge badge-ok"><span class="status-dot ok"></span>Fichiers déjà propres</span>
-          `}
+          <div class="header-actions">
+            ${cl.categories.length > 0 ? `
+              <button class="btn btn-outline btn-sm" id="btnSelectAllFiles">
+                ${state.selectedCleanerIds.size === cl.categories.length ? 'Tout désélectionner' : 'Tout sélectionner'}
+              </button>
+            ` : ''}
+            ${cleanableFileBytes > 0 ? `
+              <button class="btn ${obsoleteCount > 0 && isAdmin ? 'btn-outline' : 'btn-primary'}" id="btnRunFileClean" ${state.busyAction ? 'disabled' : ''}>
+                ${ICONS.trash} ${state.busyAction === 'clean-files' ? 'Nettoyage...' : `Nettoyer les fichiers (${esc(formatBytesShort(cleanableFileBytes))})`}
+              </button>
+            ` : `
+              <span class="badge badge-ok"><span class="status-dot ok"></span>Fichiers déjà propres</span>
+            `}
+          </div>
         </div>
 
         <div style="display:flex;flex-direction:column;gap:10px">
@@ -1598,15 +1605,22 @@ function renderCleaner() {
             <span class="eyebrow muted">${state.proMode ? '02 / Anciens pilotes remplacés (Driver Store)' : 'Anciens pilotes remplacés'}</span>
             <p class="page-subtitle" style="margin-top:2px">Windows conserve les vieilles versions après chaque mise à jour (${esc(cl.obsoleteDriversSizeFormatted)}). Les pilotes actifs sont 100 % protégés.</p>
           </div>
-          ${obsoleteCount > 0 ? (isAdmin ? `
-            <button class="btn ${cleanableFileBytes === 0 ? 'btn-primary' : 'btn-dark'}" id="btnCleanDrivers" ${state.busyAction ? 'disabled' : ''}>
-              ${ICONS.trash} ${state.busyAction === 'clean-drivers' ? 'Suppression...' : `Supprimer les pilotes (${state.selectedObsoleteInfs.size})`}
-            </button>
-          ` : `
-            <button class="btn btn-primary" id="btnCleanerElevateDrivers">
-              ${ICONS.shield} Administrateur requis
-            </button>
-          `) : ''}
+          ${obsoleteCount > 0 ? `
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" id="btnSelectAllObsolete">
+                ${state.selectedObsoleteInfs.size === obsoleteCount ? 'Tout désélectionner' : `Tout sélectionner (${obsoleteCount})`}
+              </button>
+              ${isAdmin ? `
+                <button class="btn ${cleanableFileBytes === 0 ? 'btn-primary' : 'btn-dark'}" id="btnCleanDrivers" ${state.busyAction || state.selectedObsoleteInfs.size === 0 ? 'disabled' : ''}>
+                  ${ICONS.trash} ${state.busyAction === 'clean-drivers' ? 'Suppression...' : `Supprimer (${state.selectedObsoleteInfs.size})`}
+                </button>
+              ` : `
+                <button class="btn btn-primary" id="btnCleanerElevateDrivers">
+                  ${ICONS.shield} Administrateur requis
+                </button>
+              `}
+            </div>
+          ` : ''}
         </div>
 
         ${obsoleteCount === 0 ? `
@@ -1954,6 +1968,24 @@ function bindEvents() {
   root.querySelector('#btnRefreshCleaner')?.addEventListener('click', refreshCleaner);
   root.querySelector('#btnRunFileClean')?.addEventListener('click', runFileCleaner);
   root.querySelector('#btnCleanDrivers')?.addEventListener('click', removeSelectedObsoleteDrivers);
+  root.querySelector('#btnSelectAllFiles')?.addEventListener('click', () => {
+    const cats = state.cleaner?.categories || [];
+    if (state.selectedCleanerIds.size === cats.length) {
+      state.selectedCleanerIds.clear();
+    } else {
+      state.selectedCleanerIds = new Set(cats.map(c => c.id));
+    }
+    render();
+  });
+  root.querySelector('#btnSelectAllObsolete')?.addEventListener('click', () => {
+    const drvs = state.cleaner?.obsoleteDrivers || [];
+    if (state.selectedObsoleteInfs.size === drvs.length) {
+      state.selectedObsoleteInfs.clear();
+    } else {
+      state.selectedObsoleteInfs = new Set(drvs.map(d => d.publishedName));
+    }
+    render();
+  });
   root.querySelector('#btnToggleAllObsolete')?.addEventListener('click', () => {
     state.showAllObsoleteDrivers = !state.showAllObsoleteDrivers;
     render();
@@ -1961,12 +1993,21 @@ function bindEvents() {
   root.querySelectorAll('[data-clean-id]').forEach(cb => cb.addEventListener('change', (e) => {
     if (e.target.checked) state.selectedCleanerIds.add(cb.dataset.cleanId);
     else state.selectedCleanerIds.delete(cb.dataset.cleanId);
+    const totalCats = state.cleaner?.categories?.length || 0;
+    const toggleBtn = root.querySelector('#btnSelectAllFiles');
+    if (toggleBtn) toggleBtn.textContent = state.selectedCleanerIds.size === totalCats ? 'Tout désélectionner' : 'Tout sélectionner';
   }));
   root.querySelectorAll('[data-obsolete-inf]').forEach(cb => cb.addEventListener('change', (e) => {
     if (e.target.checked) state.selectedObsoleteInfs.add(cb.dataset.obsoleteInf);
     else state.selectedObsoleteInfs.delete(cb.dataset.obsoleteInf);
+    const totalDrvs = state.cleaner?.obsoleteDrivers?.length || 0;
     const btn = root.querySelector('#btnCleanDrivers');
-    if (btn) btn.innerHTML = `${ICONS.trash} Supprimer les pilotes (${state.selectedObsoleteInfs.size})`;
+    if (btn) {
+      btn.innerHTML = `${ICONS.trash} Supprimer (${state.selectedObsoleteInfs.size})`;
+      btn.disabled = !!state.busyAction || state.selectedObsoleteInfs.size === 0;
+    }
+    const toggleBtn = root.querySelector('#btnSelectAllObsolete');
+    if (toggleBtn) toggleBtn.textContent = state.selectedObsoleteInfs.size === totalDrvs ? 'Tout désélectionner' : `Tout sélectionner (${totalDrvs})`;
   }));
 
   // Backup
