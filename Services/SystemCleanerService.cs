@@ -177,6 +177,7 @@ public sealed class SystemCleanerService
             }
 
             int removed = 0;
+            int protectedCount = 0;
             foreach (var oem in publishedInfNames)
             {
                 // Strict safety guard: ONLY allow oemXX.inf third-party packages, NEVER force-delete an active driver!
@@ -195,10 +196,14 @@ public sealed class SystemCleanerService
                 if (p == null) continue;
                 p.WaitForExit(15000);
                 if (p.ExitCode == 0) removed++;
+                else protectedCount++;
             }
 
+            var protNote = protectedCount > 0
+                ? $" ({protectedCount} protégé(s) par Windows car encore référencé(s))"
+                : "";
             var msg = removed > 0
-                ? $"{removed} ancien(s) paquet(s) de pilotes inutilisés supprimé(s) proprement du Driver Store."
+                ? $"{removed} ancien(s) paquet(s) de pilotes inutilisés supprimé(s) proprement du Driver Store{protNote}."
                 : "Aucun paquet supprimé (Windows protège automatiquement les pilotes encore liés à un périphérique).";
 
             _audit.Add("PNPUTIL", msg, $"pnputil /delete-driver ({string.Join(", ", publishedInfNames.Take(5))})");
@@ -214,7 +219,7 @@ public sealed class SystemCleanerService
             var psi = new ProcessStartInfo
             {
                 FileName = "pnputil.exe",
-                Arguments = "/enum-drivers",
+                Arguments = "/enum-drivers /devices",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -223,11 +228,38 @@ public sealed class SystemCleanerService
             using var p = Process.Start(psi);
             if (p == null) return list;
             var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(10000);
+            p.WaitForExit(12000);
 
             // Split blocks separated by blank lines (language-agnostic parsing for FR/EN Windows!)
             var blocks = Regex.Split(output, @"\r?\n\s*\r?\n");
-            var repoDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "DriverStore", "FileRepository");
+            var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            var repoDir = Path.Combine(winDir, "System32", "DriverStore", "FileRepository");
+            var infDir = Path.Combine(winDir, "INF");
+
+            // Pre-index FileRepository folders once so each oemXX.inf claims a unique folder (no double-counting!)
+            var repoPool = new Dictionary<string, List<(string Path, DateTime LastWriteUtc)>>(StringComparer.OrdinalIgnoreCase);
+            if (Directory.Exists(repoDir))
+            {
+                try
+                {
+                    foreach (var dir in Directory.EnumerateDirectories(repoDir))
+                    {
+                        var name = Path.GetFileName(dir);
+                        var infIdx = name.IndexOf(".inf_", StringComparison.OrdinalIgnoreCase);
+                        if (infIdx <= 0) continue;
+                        var key = name[..(infIdx + 4)]; // e.g. "nv_dispi.inf"
+                        if (!repoPool.TryGetValue(key, out var bucket))
+                        {
+                            bucket = new List<(string, DateTime)>();
+                            repoPool[key] = bucket;
+                        }
+                        DateTime lwt = DateTime.MinValue;
+                        try { lwt = Directory.GetLastWriteTimeUtc(dir); } catch { }
+                        bucket.Add((dir, lwt));
+                    }
+                }
+                catch { }
+            }
 
             foreach (var block in blocks)
             {
@@ -235,8 +267,19 @@ public sealed class SystemCleanerService
                 if (lines.Length < 4) continue;
 
                 string pub = "", orig = "", provider = "", cls = "", ver = "", date = "";
+                bool hasAttachedDevice = false;
+
                 foreach (var line in lines)
                 {
+                    var trimmed = line.Trim();
+                    if (Regex.IsMatch(trimmed, @"^(Appareils|Devices)\s*:", RegexOptions.IgnoreCase))
+                    {
+                        hasAttachedDevice = true;
+                        continue;
+                    }
+                    // Ignore indented device detail lines under "Appareils :" / "Devices:"
+                    if (hasAttachedDevice) continue;
+
                     var idx = line.IndexOf(':');
                     if (idx <= 0) continue;
                     var key = line[..idx].Trim().ToLowerInvariant();
@@ -250,7 +293,7 @@ public sealed class SystemCleanerService
                         provider = val;
                     else if (key.Contains("nom de la classe") || key.Contains("class name"))
                         cls = val;
-                    else if (key.Contains("version"))
+                    else if (key.Contains("version") && !key.Contains("whcp"))
                     {
                         // Format: "10/18/2024 32.0.21030.2001"
                         var parts = val.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -260,20 +303,35 @@ public sealed class SystemCleanerService
                 }
 
                 if (string.IsNullOrEmpty(pub)) continue;
-                bool isActive = activeInfNames.Contains(pub);
+                bool isActive = hasAttachedDevice || activeInfNames.Contains(pub);
 
-                // Estimate size from FileRepository folder matching OriginalName prefix
+                // Match this specific oemXX.inf to its unique FileRepository folder by closest timestamp
                 long sz = 0;
-                if (!string.IsNullOrEmpty(orig) && Directory.Exists(repoDir))
+                if (!string.IsNullOrEmpty(orig) && repoPool.TryGetValue(orig, out var candidates) && candidates.Count > 0)
                 {
                     try
                     {
-                        var prefix = Path.GetFileNameWithoutExtension(orig) + ".inf_";
-                        var matchingDirs = Directory.GetDirectories(repoDir, prefix + "*");
-                        if (matchingDirs.Length > 0)
+                        var oemPath = Path.Combine(infDir, pub);
+                        DateTime oemTime = File.Exists(oemPath) ? File.GetLastWriteTimeUtc(oemPath) : DateTime.MinValue;
+
+                        int bestIdx = 0;
+                        if (oemTime != DateTime.MinValue && candidates.Count > 1)
                         {
-                            sz = GetDirSizeFast(matchingDirs[0], 150);
+                            long bestDiff = long.MaxValue;
+                            for (int i = 0; i < candidates.Count; i++)
+                            {
+                                var diff = Math.Abs((candidates[i].LastWriteUtc - oemTime).Ticks);
+                                if (diff < bestDiff)
+                                {
+                                    bestDiff = diff;
+                                    bestIdx = i;
+                                }
+                            }
                         }
+
+                        var chosen = candidates[bestIdx];
+                        candidates.RemoveAt(bestIdx);
+                        sz = GetDirSizeFast(chosen.Path, 200);
                     }
                     catch { }
                 }
@@ -293,14 +351,15 @@ public sealed class SystemCleanerService
                 });
             }
 
-            // Mark packages that have a newer active sibling as superseded
-            var activeKeys = list.Where(x => x.IsActive)
-                .Select(x => $"{x.Provider}|{x.ClassName}".ToLowerInvariant())
+            // Mark packages as superseded ONLY when an active package has the EXACT same OriginalName (e.g. nv_dispi.inf)
+            // and this package has no attached devices — guaranteeing 100% safe & real deletion via pnputil.
+            var activeOrigNames = list.Where(x => x.IsActive && !string.IsNullOrWhiteSpace(x.OriginalName))
+                .Select(x => x.OriginalName.ToLowerInvariant())
                 .ToHashSet();
 
             foreach (var pkg in list.Where(x => !x.IsActive))
             {
-                if (activeKeys.Contains($"{pkg.Provider}|{pkg.ClassName}".ToLowerInvariant()))
+                if (activeOrigNames.Contains(pkg.OriginalName.ToLowerInvariant()))
                 {
                     pkg.IsSuperseded = true;
                     pkg.Reason = "Remplacé par une version plus récente";

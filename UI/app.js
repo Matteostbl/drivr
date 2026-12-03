@@ -23,6 +23,7 @@ const state = {
   cleanerLoading: false,
   selectedCleanerIds: new Set(['user_temp', 'win_temp', 'gpu_cache', 'wu_cache']),
   selectedObsoleteInfs: new Set(),
+  showAllObsoleteDrivers: false,
   ignoredDriverIds: new Set(JSON.parse(localStorage.getItem('drivr_ignored') || '[]')),
   health: null,
   healthLoading: false,
@@ -417,16 +418,59 @@ async function removeSelectedObsoleteDrivers() {
     const res = await rpc('removeObsoleteDrivers', { infs });
     if (state.scan && res.logs) state.scan.logs = res.logs;
     toast(res.message, res.success ? 'success' : 'error');
-    if (res.success) {
-      await runScan(false);
-      await refreshCleaner();
-    }
+    await refreshCleaner();
   } catch (err) {
     toast(err.message, 'error');
   } finally {
     state.busyAction = null;
     render();
   }
+}
+
+async function cleanEverything() {
+  const cl = state.cleaner;
+  if (!cl) return;
+  const ids = [...state.selectedCleanerIds].filter(id => {
+    const c = cl.categories.find(x => x.id === id);
+    return c && c.sizeBytes > 0;
+  });
+  const infs = [...state.selectedObsoleteInfs];
+
+  if (ids.length === 0 && infs.length === 0) {
+    toast('Tout est déjà propre, rien à supprimer.', 'info');
+    return;
+  }
+
+  state.busyAction = 'clean-all';
+  render();
+  try {
+    const msgs = [];
+    if (ids.length > 0) {
+      const r1 = await rpc('runCleaner', { ids });
+      if (state.scan && r1.logs) state.scan.logs = r1.logs;
+      msgs.push(r1.message);
+    }
+    if (infs.length > 0) {
+      const r2 = await rpc('removeObsoleteDrivers', { infs });
+      if (state.scan && r2.logs) state.scan.logs = r2.logs;
+      msgs.push(r2.message);
+    }
+    toast(msgs.join(' '), 'success');
+    await refreshCleaner();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.busyAction = null;
+    render();
+  }
+}
+
+function formatBytesShort(bytes) {
+  if (!bytes || bytes <= 0) return '0 Mo';
+  if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2).replace('.', ',') + ' Go';
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1).replace('.', ',') + ' Mo';
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' Ko';
+  return bytes + ' o';
 }
 
 async function installSingleUpdate(driver) {
@@ -1448,7 +1492,10 @@ function renderCleaner() {
   const isAdmin = !!s?.isAdmin;
   const cleanableFileBytes = cl ? cl.categories.reduce((a, c) => a + c.sizeBytes, 0) : 0;
   const cleanableFileCount = cl ? cl.categories.reduce((a, c) => a + c.fileCount, 0) : 0;
-  const needsAdminAnywhere = cl && !isAdmin && (cl.categories.some(c => c.requiresAdmin) || (cl.obsoleteDrivers?.length || 0) > 0);
+  const obsoleteCount = cl?.obsoleteDrivers?.length || 0;
+  const needsAdminAnywhere = cl && !isAdmin && (cl.categories.some(c => c.requiresAdmin) || obsoleteCount > 0);
+  const canCleanAllNow = cl && isAdmin && cl.totalReclaimableBytes > 0;
+  const displayedObsolete = cl ? (state.showAllObsoleteDrivers ? cl.obsoleteDrivers : cl.obsoleteDrivers.slice(0, state.proMode ? 25 : 10)) : [];
 
   return `
     <header class="page-header">
@@ -1458,9 +1505,13 @@ function renderCleaner() {
         <p class="page-subtitle">Libère de l'espace disque en supprimant uniquement les caches temporaires et les anciens pilotes remplacés</p>
       </div>
       <div class="header-actions">
-        ${needsAdminAnywhere ? `
+        ${canCleanAllNow ? `
+          <button class="btn btn-primary" id="btnCleanEverything" ${state.busyAction ? 'disabled' : ''}>
+            ${ICONS.trash} ${state.busyAction === 'clean-all' ? 'Nettoyage complet...' : `Tout nettoyer (${esc(cl.totalReclaimableFormatted)})`}
+          </button>
+        ` : needsAdminAnywhere ? `
           <button class="btn btn-primary" id="btnCleanerElevate">
-            ${ICONS.shield} Relancer en Administrateur
+            ${ICONS.shield} Relancer en Administrateur (${esc(cl.totalReclaimableFormatted)})
           </button>
         ` : ''}
         <button class="btn btn-outline" id="btnRefreshCleaner" ${state.cleanerLoading ? 'disabled' : ''}>
@@ -1483,11 +1534,11 @@ function renderCleaner() {
           <div class="metric-label">Espace total récupérable</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-value">${cleanableFileCount}</div>
-          <div class="metric-label">Fichiers temporaires nettoyables</div>
+          <div class="metric-value">${esc(formatBytesShort(cleanableFileBytes))}</div>
+          <div class="metric-label">Fichiers temporaires (${cleanableFileCount})</div>
         </div>
         <div class="metric-cell">
-          <div class="metric-value">${cl.obsoleteDrivers.length}</div>
+          <div class="metric-value">${obsoleteCount}</div>
           <div class="metric-label">Anciens pilotes remplacés</div>
         </div>
         <div class="metric-cell">
@@ -1504,8 +1555,8 @@ function renderCleaner() {
             <p class="page-subtitle" style="margin-top:2px">Tes fichiers personnels (Documents, Photos, Bureau) ne sont jamais touchés</p>
           </div>
           ${cleanableFileBytes > 0 ? `
-            <button class="btn btn-primary" id="btnRunFileClean" ${state.busyAction ? 'disabled' : ''}>
-              ${ICONS.trash} ${state.busyAction === 'clean-files' ? 'Nettoyage...' : 'Nettoyer les fichiers cochés'}
+            <button class="btn ${obsoleteCount > 0 && isAdmin ? 'btn-outline' : 'btn-primary'}" id="btnRunFileClean" ${state.busyAction ? 'disabled' : ''}>
+              ${ICONS.trash} ${state.busyAction === 'clean-files' ? 'Nettoyage...' : `Nettoyer les fichiers (${esc(formatBytesShort(cleanableFileBytes))})`}
             </button>
           ` : `
             <span class="badge badge-ok"><span class="status-dot ok"></span>Fichiers déjà propres</span>
@@ -1541,43 +1592,56 @@ function renderCleaner() {
       </section>
 
       <!-- OBSOLETE UNUSED DRIVERS CLEANER -->
-      <section class="panel-card">
+      <section class="panel-card" id="obsoleteDriversSection">
         <div class="section-header-row" style="margin-bottom:0">
           <div>
-            <span class="eyebrow muted">${state.proMode ? '02 / Anciens pilotes inutilisés (Driver Store)' : 'Anciens pilotes inutilisés'}</span>
-            <p class="page-subtitle" style="margin-top:2px">Windows conserve les vieilles versions après chaque mise à jour. Les pilotes actifs sont 100 % protégés.</p>
+            <span class="eyebrow muted">${state.proMode ? '02 / Anciens pilotes remplacés (Driver Store)' : 'Anciens pilotes remplacés'}</span>
+            <p class="page-subtitle" style="margin-top:2px">Windows conserve les vieilles versions après chaque mise à jour (${esc(cl.obsoleteDriversSizeFormatted)}). Les pilotes actifs sont 100 % protégés.</p>
           </div>
-          ${cl.obsoleteDrivers.length > 0 ? `
-            <button class="btn btn-dark" id="btnCleanDrivers" ${state.busyAction ? 'disabled' : ''}>
-              ${ICONS.trash} ${state.busyAction === 'clean-drivers' ? 'Suppression...' : `Supprimer (${state.selectedObsoleteInfs.size})`}
+          ${obsoleteCount > 0 ? (isAdmin ? `
+            <button class="btn ${cleanableFileBytes === 0 ? 'btn-primary' : 'btn-dark'}" id="btnCleanDrivers" ${state.busyAction ? 'disabled' : ''}>
+              ${ICONS.trash} ${state.busyAction === 'clean-drivers' ? 'Suppression...' : `Supprimer les pilotes (${state.selectedObsoleteInfs.size})`}
             </button>
-          ` : ''}
+          ` : `
+            <button class="btn btn-primary" id="btnCleanerElevateDrivers">
+              ${ICONS.shield} Administrateur requis
+            </button>
+          `) : ''}
         </div>
 
-        ${cl.obsoleteDrivers.length === 0 ? `
+        ${obsoleteCount === 0 ? `
           <div class="explain-box" style="border-left-color:var(--status-ok)">
             <div class="explain-title" style="color:var(--status-ok)">Tout est déjà propre</div>
             <div class="explain-text">Aucun ancien pilote inutilisé détecté sur ton PC.</div>
           </div>
         ` : `
           <div style="display:flex;flex-direction:column;gap:8px">
-            ${cl.obsoleteDrivers.slice(0, state.proMode ? 25 : 10).map(d => `
+            ${displayedObsolete.map(d => `
               <label class="cleaner-item" style="cursor:pointer">
                 <div class="cleaner-left">
                   <input type="checkbox" class="custom-check" data-obsolete-inf="${esc(d.publishedName)}" ${state.selectedObsoleteInfs.has(d.publishedName) ? 'checked' : ''} />
                   <div>
                     ${state.proMode ? `
-                      <div class="version-title">${esc(d.provider)} · ${esc(d.className)} <span class="mono-code" style="font-size:12px;color:var(--text-tertiary)">(${esc(d.publishedName)})</span></div>
+                      <div class="version-title">${esc(d.provider)} · ${esc(d.className)} <span class="mono-code" style="font-size:12px;color:var(--text-tertiary)">(${esc(d.publishedName)} · ${esc(d.originalName)})</span></div>
                       <div class="version-meta">Version <span class="mono-code">${esc(d.version)}</span> · ${esc(d.date || '—')} · ${esc(d.reason)}</div>
                     ` : `
-                      <div class="version-title">Ancien pilote ${esc(d.className || 'système')}</div>
-                      <div class="version-meta">Remplacé par une version plus récente${d.date ? ` · ${esc(d.date)}` : ''}</div>
+                      <div class="version-title">Ancien pilote ${esc(d.provider || d.className || 'système')}</div>
+                      <div class="version-meta">${esc(d.className || 'Système')} · Remplacé par une version plus récente${d.date ? ` · ${esc(d.date)}` : ''}</div>
                     `}
                   </div>
                 </div>
                 <span class="size-badge">${esc(d.sizeFormatted)}</span>
               </label>
             `).join('')}
+            ${obsoleteCount > displayedObsolete.length ? `
+              <button class="btn btn-outline btn-sm" id="btnToggleAllObsolete" style="align-self:center;margin-top:6px">
+                Afficher tous les anciens pilotes (${obsoleteCount})
+              </button>
+            ` : (state.showAllObsoleteDrivers && obsoleteCount > 10 ? `
+              <button class="btn btn-outline btn-sm" id="btnToggleAllObsolete" style="align-self:center;margin-top:6px">
+                Réduire la liste
+              </button>
+            ` : '')}
           </div>
         `}
       </section>
@@ -1884,10 +1948,16 @@ function bindEvents() {
   }));
 
   // Cleaner
+  root.querySelector('#btnCleanEverything')?.addEventListener('click', cleanEverything);
   root.querySelector('#btnCleanerElevate')?.addEventListener('click', () => rpc('restartAsAdmin'));
+  root.querySelector('#btnCleanerElevateDrivers')?.addEventListener('click', () => rpc('restartAsAdmin'));
   root.querySelector('#btnRefreshCleaner')?.addEventListener('click', refreshCleaner);
   root.querySelector('#btnRunFileClean')?.addEventListener('click', runFileCleaner);
   root.querySelector('#btnCleanDrivers')?.addEventListener('click', removeSelectedObsoleteDrivers);
+  root.querySelector('#btnToggleAllObsolete')?.addEventListener('click', () => {
+    state.showAllObsoleteDrivers = !state.showAllObsoleteDrivers;
+    render();
+  });
   root.querySelectorAll('[data-clean-id]').forEach(cb => cb.addEventListener('change', (e) => {
     if (e.target.checked) state.selectedCleanerIds.add(cb.dataset.cleanId);
     else state.selectedCleanerIds.delete(cb.dataset.cleanId);
@@ -1896,7 +1966,7 @@ function bindEvents() {
     if (e.target.checked) state.selectedObsoleteInfs.add(cb.dataset.obsoleteInf);
     else state.selectedObsoleteInfs.delete(cb.dataset.obsoleteInf);
     const btn = root.querySelector('#btnCleanDrivers');
-    if (btn) btn.innerHTML = `${ICONS.trash} Supprimer (${state.selectedObsoleteInfs.size})`;
+    if (btn) btn.innerHTML = `${ICONS.trash} Supprimer les pilotes (${state.selectedObsoleteInfs.size})`;
   }));
 
   // Backup

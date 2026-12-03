@@ -277,7 +277,7 @@ public sealed class MainForm : Form
                 "rollbackLocalDriver" => await _wuService.RollbackToLocalPackageAsync(
                     payload?["publishedInf"]?.GetValue<string>() ?? ""
                 ),
-                "scanCleaner" => await _cleaner.ScanCleanableAsync(_lastScan?.DriverStorePackages),
+                "scanCleaner" => await HandleScanCleanerAsync(),
                 "runCleaner" => await _cleaner.CleanSelectedCategoriesAsync(
                     payload?["ids"]?.AsArray().Select(x => x?.GetValue<string>() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() ?? new List<string>()
                 ),
@@ -361,6 +361,25 @@ public sealed class MainForm : Form
             await _maintenance.CreateRestorePointAsync();
 
         return await _wuService.InstallWindowsUpdateDriversAsync(ids);
+    }
+
+    private async Task<CleanerScanResult> HandleScanCleanerAsync()
+    {
+        // Always refresh Driver Store packages live via pnputil /enum-drivers /devices so deletions reflect immediately
+        var activeInfs = _lastScan?.Drivers
+            .Select(d => d.InfName)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var freshPackages = await Task.Run(() => SystemCleanerService.EnumerateDriverStorePackages(activeInfs));
+        if (_lastScan != null)
+        {
+            _lastScan.DriverStorePackages = freshPackages;
+            _lastScan.ObsoleteDriversCount = freshPackages.Count(p => !p.IsActive && p.IsSuperseded);
+        }
+
+        return await _cleaner.ScanCleanableAsync(freshPackages);
     }
 
     private string? PickFolderDialog(string? initialPath)
