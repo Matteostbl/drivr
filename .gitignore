@@ -1,0 +1,21 @@
+# Build & publish outputs
+bin/
+obj/
+release/
+dist/
+dist-*/
+publish/
+
+# Visual Studio / IDE / OS
+.vs/
+.vscode/
+*.user
+*.suo
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary / local artifacts
+*.tmp
+*.bak

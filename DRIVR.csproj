@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>DRIVR</AssemblyName>
+    <RootNamespace>DRIVR</RootNamespace>
+    <ApplicationIcon>Assets\drivr.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Product>DRIVR — Windows Driver Manager</Product>
+    <Description>Gestionnaire de pilotes Windows 100 % local, transparent et sans bloatware</Description>
+    <Version>1.3.0</Version>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3124.44" />
+    <PackageReference Include="System.Management" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="UI\index.html" />
+    <EmbeddedResource Include="UI\styles.css" />
+    <EmbeddedResource Include="UI\app.js" />
+    <EmbeddedResource Include="Assets\drivr.ico" />
+  </ItemGroup>
+
+</Project>
