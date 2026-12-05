@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -8,11 +9,34 @@ namespace DRIVR.Services;
 public sealed class SystemCleanerService
 {
     private readonly AuditLogService _audit;
+    // Remember files & Driver Store packages that Windows actively refused to delete during this session
+    // so we immediately report 0 Mo instead of re-listing undeletable items.
+    private readonly ConcurrentDictionary<string, byte> _undeletablePaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _protectedInfs = new(StringComparer.OrdinalIgnoreCase);
 
     public SystemCleanerService(AuditLogService audit)
     {
         _audit = audit;
     }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    private const uint DELETE_ACCESS = 0x00010000;
+    private const uint FILE_WRITE_DATA = 0x00000002;
+    private const uint FILE_WRITE_ATTRIBUTES = 0x00000100;
+    private const uint OPEN_EXISTING = 3;
+    private static readonly IntPtr INVALID_HANDLE_VALUE = new(-1);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHQUERYRBINFO
@@ -73,11 +97,11 @@ public sealed class SystemCleanerService
             });
 
             // Only list genuinely superseded (replaced by a newer active version) Driver Store packages
-            // so we never suggest deleting unplugged peripherals or protected Windows extensions.
+            // and exclude any package Windows already protected during this session.
             if (knownPackages != null)
             {
                 res.ObsoleteDrivers = knownPackages
-                    .Where(p => !p.IsActive && p.IsSuperseded)
+                    .Where(p => !p.IsActive && p.IsSuperseded && !_protectedInfs.ContainsKey(p.PublishedName))
                     .OrderByDescending(p => p.SizeBytes)
                     .ToList();
             }
@@ -196,7 +220,11 @@ public sealed class SystemCleanerService
                 if (p == null) continue;
                 p.WaitForExit(15000);
                 if (p.ExitCode == 0) removed++;
-                else protectedCount++;
+                else
+                {
+                    protectedCount++;
+                    _protectedInfs.TryAdd(oem, 0);
+                }
             }
 
             var protNote = protectedCount > 0
@@ -371,7 +399,7 @@ public sealed class SystemCleanerService
         return list;
     }
 
-    private static CleanerCategory MeasureDirCategory(string id, string name, string desc, string pathDisplay, string[] paths, bool safeDefault, bool needsAdmin, bool isAdmin)
+    private CleanerCategory MeasureDirCategory(string id, string name, string desc, string pathDisplay, string[] paths, bool safeDefault, bool needsAdmin, bool isAdmin)
     {
         long cleanableBytes = 0;
         int cleanableFiles = 0;
@@ -405,7 +433,7 @@ public sealed class SystemCleanerService
         };
     }
 
-    private static (long CleanBytes, int CleanFiles, long LockedBytes, int LockedFiles) MeasureDir(string root, bool assumeAdminLocked)
+    private (long CleanBytes, int CleanFiles, long LockedBytes, int LockedFiles) MeasureDir(string root, bool assumeAdminLocked)
     {
         long cleanBytes = 0, lockedBytes = 0;
         int cleanFiles = 0, lockedFiles = 0;
@@ -418,6 +446,7 @@ public sealed class SystemCleanerService
             while (stack.Count > 0 && totalSeen < 12000)
             {
                 var cur = stack.Pop();
+                if (IsOwnAppTempPath(cur)) continue;
                 try
                 {
                     foreach (var f in Directory.EnumerateFiles(cur))
@@ -427,7 +456,7 @@ public sealed class SystemCleanerService
                         {
                             var fi = new FileInfo(f);
                             long len = fi.Length;
-                            if (assumeAdminLocked)
+                            if (assumeAdminLocked || _undeletablePaths.ContainsKey(fi.FullName))
                             {
                                 lockedBytes += len;
                                 lockedFiles++;
@@ -447,7 +476,8 @@ public sealed class SystemCleanerService
                     }
                     foreach (var d in Directory.EnumerateDirectories(cur))
                     {
-                        stack.Push(d);
+                        if (!IsOwnAppTempPath(d))
+                            stack.Push(d);
                     }
                 }
                 catch { }
@@ -457,12 +487,32 @@ public sealed class SystemCleanerService
         return (cleanBytes, cleanFiles, lockedBytes, lockedFiles);
     }
 
+    private static bool IsOwnAppTempPath(string path)
+    {
+        // Never attempt to measure or delete DRIVR's own single-file extraction folder in %TEMP%\.net\DRIVR
+        return path.Contains(@"\.net\DRIVR", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsFileDeletableNow(FileInfo fi)
     {
         try
         {
-            // Open with FileShare.None to check if any running Windows process currently holds an active handle on it
-            using var fs = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.None);
+            // Ask the Windows kernel directly for DELETE + WRITE_DATA + WRITE_ATTRIBUTES with exclusive share (0).
+            // Unlike FileAccess.Read, this accurately catches memory-mapped DLLs/EXEs, TrustedInstaller ACLs,
+            // ReadOnly protected files, and active handles so undeletable files report 0 Mo cleanly.
+            IntPtr h = CreateFileW(
+                fi.FullName,
+                DELETE_ACCESS | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES,
+                0,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                0,
+                IntPtr.Zero);
+
+            if (h == INVALID_HANDLE_VALUE)
+                return false;
+
+            CloseHandle(h);
             return true;
         }
         catch
@@ -471,7 +521,7 @@ public sealed class SystemCleanerService
         }
     }
 
-    private static (long Bytes, int Files, int Locked) CleanWindowsUpdateCache(string wuDir, bool isAdmin)
+    private (long Bytes, int Files, int Locked) CleanWindowsUpdateCache(string wuDir, bool isAdmin)
     {
         if (!Directory.Exists(wuDir)) return (0, 0, 0);
 
@@ -527,7 +577,7 @@ public sealed class SystemCleanerService
         return total;
     }
 
-    private static (long Bytes, int Files, int Locked) CleanDirectorySafe(string root)
+    private (long Bytes, int Files, int Locked) CleanDirectorySafe(string root)
     {
         long freed = 0;
         int deleted = 0;
@@ -541,6 +591,7 @@ public sealed class SystemCleanerService
         while (stack.Count > 0)
         {
             var cur = stack.Pop();
+            if (IsOwnAppTempPath(cur)) continue;
             if (!cur.Equals(root, StringComparison.OrdinalIgnoreCase))
                 visitedDirs.Add(cur);
 
@@ -555,18 +606,21 @@ public sealed class SystemCleanerService
                         if ((fi.Attributes & (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0)
                             fi.Attributes = FileAttributes.Normal;
                         fi.Delete();
+                        _undeletablePaths.TryRemove(fi.FullName, out _);
                         freed += len;
                         deleted++;
                     }
                     catch
                     {
                         locked++;
+                        _undeletablePaths.TryAdd(f, 0);
                     }
                 }
 
                 foreach (var d in Directory.EnumerateDirectories(cur))
                 {
-                    stack.Push(d);
+                    if (!IsOwnAppTempPath(d))
+                        stack.Push(d);
                 }
             }
             catch { }
