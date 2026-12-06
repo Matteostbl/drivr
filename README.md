@@ -13,7 +13,7 @@ Construit avec **.NET 10 (WinForms)** + **Microsoft Edge WebView2**, sans télé
 - **Mode Simple & Mode Pro** — Interface épurée et pédagogique par défaut, ou vue technique complète (HWID, fichiers `.inf`, journaux de commandes locales, rollback).
 - **Nettoyage sécurisé** — Suppression des fichiers temporaires Windows/utilisateur, caches shaders GPU (DirectX / AMD / NVIDIA), cache Windows Update, corbeille et anciens pilotes réellement remplacés (`pnputil`), avec détection des fichiers verrouillés.
 - **Santé & Crashs** — Santé SMART des disques NVMe/SSD, santé batterie (PC portables), historique des crashs pilotes / BSOD / TDR sur 30 jours et copie en 1 clic de la configuration PC.
-- **Applications (`winget`)** — Détection et mise à jour des logiciels Windows via `winget`.
+- **Optimisation FPS** — 7 réglages Windows vérifiés et 100 % réversibles (Mode Jeu, plan Performances élevées, Xbox DVR, HAGS, priorité MMCSS, bridage réseau, accélération souris) avec Score Gaming et profil Gaming en 1 clic.
 - **Sauvegarde & Restauration** — Export des pilotes installés, restauration locale et création de points de restauration Windows.
 - **Thème Clair & Sombre** — Design system minimaliste avec splash screen animé et transitions fluides entre vues.
 
@@ -47,8 +47,8 @@ dotnet publish DRIVR.csproj -c Release -r win-x64 --self-contained true `
 ```text
 drivr/
 ├── Assets/          # Icône application (.ico / .png)
-├── Models/          # Modèles matériels, nettoyage, santé système et winget
-├── Services/        # Scanners WMI/PnP, NVIDIA/AMD live, cleaner, SMART, winget
+├── Models/          # Modèles matériels, nettoyage, santé système et optimisation
+├── Services/        # Scanners WMI/PnP, NVIDIA/AMD live, cleaner, SMART, optimisation FPS
 ├── UI/              # Interface WebView2 (index.html, styles.css, app.js)
 ├── MainForm.cs      # Fenêtre frameless WinForms & pont RPC WebView2
 ├── Program.cs       # Point d'entrée

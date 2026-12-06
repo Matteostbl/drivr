@@ -27,9 +27,6 @@ const state = {
   ignoredDriverIds: new Set(JSON.parse(localStorage.getItem('drivr_ignored') || '[]')),
   health: null,
   healthLoading: false,
-  apps: null,
-  appsLoading: false,
-  upgradingAppId: null,
   opt: null,
   optLoading: false,
   optFilter: 'all',
@@ -309,18 +306,6 @@ function updateHealthBadge() {
   }
 }
 
-function updateAppsBadge() {
-  const pill = document.getElementById('navAppsPill');
-  if (!pill || !state.apps) return;
-  const cnt = (state.apps.updates || []).length;
-  if (cnt > 0) {
-    pill.textContent = String(cnt);
-    pill.style.display = 'inline-flex';
-  } else {
-    pill.style.display = 'none';
-  }
-}
-
 async function refreshHealth() {
   state.healthLoading = true;
   render();
@@ -331,59 +316,6 @@ async function refreshHealth() {
     toast(`Erreur analyse santé : ${err.message}`, 'error');
   } finally {
     state.healthLoading = false;
-    render();
-  }
-}
-
-async function refreshApps() {
-  state.appsLoading = true;
-  render();
-  try {
-    state.apps = await rpc('scanApps');
-    updateAppsBadge();
-  } catch (err) {
-    toast(`Erreur analyse applications : ${err.message}`, 'error');
-  } finally {
-    state.appsLoading = false;
-    render();
-  }
-}
-
-async function upgradeSingleApp(pkg) {
-  if (!pkg || state.upgradingAppId) return;
-  state.upgradingAppId = pkg.packageId;
-  render();
-  try {
-    const res = await rpc('upgradeApp', { packageId: pkg.packageId, name: pkg.name });
-    if (state.scan && res.logs) state.scan.logs = res.logs;
-    toast(res.message, res.success ? 'success' : 'error');
-    if (res.success) await refreshApps();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    state.upgradingAppId = null;
-    render();
-  }
-}
-
-async function upgradeAllApps() {
-  const list = state.apps?.updates || [];
-  if (list.length === 0 || state.upgradingAppId) return;
-  state.upgradingAppId = '__all__';
-  render();
-  let okCount = 0;
-  try {
-    for (const pkg of list) {
-      const res = await rpc('upgradeApp', { packageId: pkg.packageId, name: pkg.name });
-      if (state.scan && res.logs) state.scan.logs = res.logs;
-      if (res.success) okCount++;
-    }
-    toast(`${okCount}/${list.length} application(s) mises à jour.`, okCount > 0 ? 'success' : 'info');
-    await refreshApps();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    state.upgradingAppId = null;
     render();
   }
 }
@@ -716,7 +648,6 @@ function goView(view) {
     state.view = view;
     if (view === 'cleaner' && !state.cleaner) refreshCleaner();
     if (view === 'health' && !state.health) refreshHealth();
-    if (view === 'apps' && !state.apps) refreshApps();
     if (view === 'optimize' && !state.opt) refreshOptimization();
   });
 }
@@ -1496,88 +1427,6 @@ function renderHealth() {
   `;
 }
 
-// ==================== SCREEN 03C: APPLICATIONS UPDATER (NATIVE WINDOWS WINGET) ====================
-function renderApps() {
-  const ap = state.apps;
-  const list = ap?.updates || [];
-
-  return `
-    <header class="page-header">
-      <div class="page-title-col">
-        <span class="eyebrow">Gestionnaire natif Windows (Winget)</span>
-        <h1 class="page-title">Applications à mettre à jour</h1>
-        <p class="page-subtitle">Mets à jour tes logiciels (Discord, Chrome, VLC, 7-Zip, Steam…) via la source officielle Microsoft Winget, sans pub</p>
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-outline" id="btnRefreshApps" ${state.appsLoading || state.upgradingAppId ? 'disabled' : ''}>
-          <span class="${state.appsLoading ? 'spin' : ''}" style="display:flex">${ICONS.scan}</span>
-          ${state.appsLoading ? 'Recherche...' : 'Vérifier les applis'}
-        </button>
-        ${list.length > 0 ? `
-          <button class="btn btn-primary" id="btnUpgradeAllApps" ${state.upgradingAppId ? 'disabled' : ''}>
-            ${ICONS.download} ${state.upgradingAppId === '__all__' ? 'Mise à jour...' : `Tout mettre à jour (${list.length})`}
-          </button>
-        ` : ''}
-      </div>
-    </header>
-
-    ${!ap || state.appsLoading ? `
-      <div class="panel-card" style="align-items:center;padding:54px">
-        <div class="eyebrow">Windows Winget</div>
-        <h2 style="font-size:22px;font-weight:700">Recherche des mises à jour d'applications...</h2>
-        <p class="page-subtitle">Interrogation locale du catalogue officiel Microsoft Winget (quelques secondes).</p>
-      </div>
-    ` : !ap.wingetAvailable ? `
-      <div class="panel-card">
-        <div class="explain-box">
-          <div class="explain-title">Winget non détecté</div>
-          <div class="explain-text">${esc(ap.statusNote)}</div>
-        </div>
-      </div>
-    ` : list.length === 0 ? `
-      <div class="panel-card">
-        <div class="explain-box" style="border-left-color:var(--status-ok)">
-          <div class="explain-title" style="color:var(--status-ok)">Toutes tes applications sont à jour ✓</div>
-          <div class="explain-text">${esc(ap.statusNote)}</div>
-        </div>
-      </div>
-    ` : `
-      <div class="table-card">
-        <table class="driver-table">
-          <thead>
-            <tr>
-              <th>Application</th>
-              <th style="width:155px">Installée</th>
-              <th style="width:165px">Disponible</th>
-              <th style="width:160px;text-align:right">Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${list.map(pkg => {
-              const busyThis = state.upgradingAppId === pkg.packageId || state.upgradingAppId === '__all__';
-              return `
-                <tr>
-                  <td>
-                    <div class="row-name">${esc(pkg.name)}</div>
-                    ${state.proMode ? `<div class="row-hwid">${esc(pkg.packageId)} · ${esc(pkg.source)}</div>` : ''}
-                  </td>
-                  <td><span class="mono-val">${esc(pkg.installedVersion)}</span></td>
-                  <td><span class="badge badge-orange"><span class="status-dot orange"></span>${esc(pkg.availableVersion)}</span></td>
-                  <td style="text-align:right">
-                    <button class="btn btn-primary btn-sm" data-upgrade-pkg="${esc(pkg.packageId)}" ${state.upgradingAppId ? 'disabled' : ''}>
-                      ${ICONS.download} ${busyThis ? 'MAJ...' : 'Mettre à jour'}
-                    </button>
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `}
-  `;
-}
-
 // ==================== SCREEN 04: FILE & OBSOLETE DRIVER CLEANER ====================
 function renderCleaner() {
   const cl = state.cleaner;
@@ -2175,14 +2024,6 @@ function bindEvents() {
   });
   root.querySelectorAll('[data-open-crash-cat]').forEach(b => b.addEventListener('click', () => openCategory(b.dataset.openCrashCat)));
 
-  // Apps (Winget)
-  root.querySelector('#btnRefreshApps')?.addEventListener('click', refreshApps);
-  root.querySelector('#btnUpgradeAllApps')?.addEventListener('click', upgradeAllApps);
-  root.querySelectorAll('[data-upgrade-pkg]').forEach(b => b.addEventListener('click', () => {
-    const pkg = state.apps?.updates?.find(x => x.packageId === b.dataset.upgradePkg);
-    if (pkg) upgradeSingleApp(pkg);
-  }));
-
   // Cleaner
   root.querySelector('#btnCleanEverything')?.addEventListener('click', cleanEverything);
   root.querySelector('#btnCleanerElevate')?.addEventListener('click', () => rpc('restartAsAdmin'));
@@ -2278,7 +2119,6 @@ function render(animate = false) {
   else if (state.view === 'all') root.innerHTML = renderAllComponents();
   else if (state.view === 'detail') root.innerHTML = renderDetail();
   else if (state.view === 'health') root.innerHTML = renderHealth();
-  else if (state.view === 'apps') root.innerHTML = renderApps();
   else if (state.view === 'cleaner') root.innerHTML = renderCleaner();
   else if (state.view === 'optimize') root.innerHTML = renderOptimize();
   else if (state.view === 'backup') root.innerHTML = renderBackup();

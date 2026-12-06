@@ -20,7 +20,6 @@ public sealed class MainForm : Form
     private readonly SystemCleanerService _cleaner;
     private readonly GpuLiveVersionService _gpuLive;
     private readonly SystemHealthService _health;
-    private readonly WingetService _winget;
     private readonly GameOptimizationService _optimizer;
     private readonly Task<CoreWebView2Environment> _webViewEnvTask;
     private readonly Task _extractUiTask;
@@ -56,7 +55,6 @@ public sealed class MainForm : Form
         _cleaner = new SystemCleanerService(_audit);
         _gpuLive = new GpuLiveVersionService(_audit);
         _health = new SystemHealthService(_audit);
-        _winget = new WingetService(_audit);
         _optimizer = new GameOptimizationService(_audit);
 
         // Pre-warm WebView2 environment and UI extraction in parallel BEFORE Form.Load!
@@ -307,11 +305,6 @@ public sealed class MainForm : Form
                     payload?["infs"]?.AsArray().Select(x => x?.GetValue<string>() ?? "").Where(s => !string.IsNullOrEmpty(s)).ToList() ?? new List<string>()
                 ),
                 "scanHealth" => await _health.ScanHealthAsync(_lastScan),
-                "scanApps" => await _winget.CheckAppUpdatesAsync(),
-                "upgradeApp" => await _winget.UpgradePackageAsync(
-                    payload?["packageId"]?.GetValue<string>() ?? "",
-                    payload?["name"]?.GetValue<string>() ?? "Application"
-                ),
                 "scanOptimization" => await _optimizer.ScanAsync(),
                 "toggleOptimization" => await _optimizer.ToggleTweakAsync(
                     payload?["id"]?.GetValue<string>() ?? "",

@@ -177,22 +177,6 @@ public sealed class DriverCrashEvent
     public string RawDetail { get; set; } = "";
 }
 
-public sealed class WingetScanResult
-{
-    public bool WingetAvailable { get; set; } = true;
-    public string StatusNote { get; set; } = "";
-    public List<WingetAppUpdate> Updates { get; set; } = new();
-}
-
-public sealed class WingetAppUpdate
-{
-    public string Name { get; set; } = "";
-    public string PackageId { get; set; } = "";
-    public string InstalledVersion { get; set; } = "";
-    public string AvailableVersion { get; set; } = "";
-    public string Source { get; set; } = "winget";
-}
-
 public sealed class DriverStorePackage
 {
     public string PublishedName { get; set; } = "";   // e.g. oem42.inf
