@@ -1852,7 +1852,7 @@ function renderOptimize() {
             <div style="font-size:14px;font-weight:700;color:var(--text-primary)">
               ${pendingAdminCount} optimisation${pendingAdminCount > 1 ? 's avancées nécessitent' : ' avancée nécessite'} le mode Administrateur (HAGS, priorité MMCSS, réseau)
             </div>
-            <div class="page-subtitle" style="margin-top:2px">Les autres réglages (Mode Jeu, Plan d'alimentation, Xbox DVR, Souris, Transparence) fonctionnent déjà sans droits admin.</div>
+            <div class="page-subtitle" style="margin-top:2px">Les autres réglages (Mode Jeu, Plan d'alimentation, Xbox DVR, Souris) fonctionnent déjà sans droits admin.</div>
           </div>
           <button class="btn btn-primary btn-sm" id="btnOptElevate">
             ${ICONS.shield} Relancer en Administrateur

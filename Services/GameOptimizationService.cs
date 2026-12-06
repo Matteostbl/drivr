@@ -145,19 +145,6 @@ public sealed class GameOptimizationService
                     IsEnabled = ReadMouseAccelDisabled(),
                     RequiresAdmin = false,
                     RequiresReboot = false
-                },
-                new()
-                {
-                    Id = "disable_transparency",
-                    Name = "Désactiver la transparence Windows (Mica / Acrylic)",
-                    Category = "gpu",
-                    CategoryLabel = "GPU & Affichage",
-                    Impact = "Moyen",
-                    DescriptionSimple = "Allège le compositeur graphique Windows (DWM) pour libérer un peu de GPU en mode fenêtré sans bordure.",
-                    TechnicalDetail = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize → EnableTransparency = 0",
-                    IsEnabled = ReadTransparencyDisabled(),
-                    RequiresAdmin = false,
-                    RequiresReboot = false
                 }
             };
 
@@ -247,12 +234,6 @@ public sealed class GameOptimizationService
                         SystemParametersInfo(SPI_SETMOUSE, 0, mouseParams, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
                         label = "Accélération souris (Raw Input)";
                         cmd = $"SPI_SETMOUSE({string.Join(",", mouseParams)})";
-                        break;
-
-                    case "disable_transparency":
-                        SetDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", enable ? 0 : 1);
-                        label = "Effets de transparence Windows";
-                        cmd = $"reg: EnableTransparency={(enable ? 0 : 1)}";
                         break;
 
                     default:
@@ -437,12 +418,6 @@ public sealed class GameOptimizationService
     {
         var speed = GetString(Registry.CurrentUser, @"Control Panel\Mouse", "MouseSpeed");
         return speed == "0";
-    }
-
-    private static bool ReadTransparencyDisabled()
-    {
-        var val = GetDword(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency");
-        return val == 0;
     }
 
     private static (string Guid, string Name, bool IsHighPerf) GetActivePowerPlan()
