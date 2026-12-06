@@ -22,6 +22,9 @@ public sealed class MainForm : Form
     private readonly SystemHealthService _health;
     private readonly WingetService _winget;
     private readonly GameOptimizationService _optimizer;
+    private readonly Task<CoreWebView2Environment> _webViewEnvTask;
+    private readonly Task _extractUiTask;
+    private readonly string _uiDir;
     private SystemScanResult? _lastScan;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -55,6 +58,19 @@ public sealed class MainForm : Form
         _health = new SystemHealthService(_audit);
         _winget = new WingetService(_audit);
         _optimizer = new GameOptimizationService(_audit);
+
+        // Pre-warm WebView2 environment and UI extraction in parallel BEFORE Form.Load!
+        var appDataRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DRIVR"
+        );
+        _uiDir = Path.Combine(appDataRoot, "ui_v13");
+        var webViewDataDir = Path.Combine(appDataRoot, "webview2");
+        Directory.CreateDirectory(_uiDir);
+        Directory.CreateDirectory(webViewDataDir);
+
+        _extractUiTask = Task.Run(() => ExtractEmbeddedUi(_uiDir));
+        _webViewEnvTask = CoreWebView2Environment.CreateAsync(null, webViewDataDir);
 
         Text = "DRIVR";
         FormBorderStyle = FormBorderStyle.None;
@@ -134,24 +150,8 @@ public sealed class MainForm : Form
     {
         try
         {
-            var appDataRoot = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "DRIVR"
-            );
-            var uiDir = Path.Combine(appDataRoot, "ui_v13");
-            var webViewDataDir = Path.Combine(appDataRoot, "webview2");
-            try
-            {
-                var oldUi = Path.Combine(appDataRoot, "ui_v12");
-                if (Directory.Exists(oldUi)) Directory.Delete(oldUi, true);
-            }
-            catch { }
-            Directory.CreateDirectory(uiDir);
-            Directory.CreateDirectory(webViewDataDir);
-
-            ExtractEmbeddedUi(uiDir);
-
-            var env = await CoreWebView2Environment.CreateAsync(null, webViewDataDir);
+            await Task.WhenAll(_extractUiTask, _webViewEnvTask);
+            var env = await _webViewEnvTask;
             await _webView.EnsureCoreWebView2Async(env);
 
             var settings = _webView.CoreWebView2.Settings;
@@ -162,7 +162,7 @@ public sealed class MainForm : Form
 
             _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 "drivr.local",
-                uiDir,
+                _uiDir,
                 CoreWebView2HostResourceAccessKind.Allow
             );
 
@@ -195,8 +195,24 @@ public sealed class MainForm : Form
             using var stream = asm.GetManifestResourceStream(resName);
             if (stream == null) continue;
             var outPath = Path.Combine(uiDir, fileName);
-            using var fs = File.Create(outPath);
-            stream.CopyTo(fs);
+
+            using var ms = new MemoryStream((int)stream.Length);
+            stream.CopyTo(ms);
+            var newBytes = ms.ToArray();
+
+            // Skip disk rewrite when embedded asset is already identical (faster repeat launches)
+            if (File.Exists(outPath))
+            {
+                try
+                {
+                    var existing = File.ReadAllBytes(outPath);
+                    if (existing.AsSpan().SequenceEqual(newBytes))
+                        continue;
+                }
+                catch { }
+            }
+
+            File.WriteAllBytes(outPath, newBytes);
         }
     }
 

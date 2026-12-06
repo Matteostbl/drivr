@@ -260,6 +260,10 @@ async function runScan(includeWU = state.includeWindowsUpdate) {
   try {
     const res = await rpc('scan', { includeWindowsUpdate: includeWU });
     state.scan = res;
+    try {
+      const compact = { ...res, logs: (res.logs || []).slice(0, 30) };
+      localStorage.setItem('drivr_cached_scan_v1', JSON.stringify(compact));
+    } catch {}
     if (!state.backupPath) state.backupPath = res.defaultBackupPath;
     // Preload cleaner + health stats quietly in background so sidebar badges stay live
     rpc('scanCleaner').then(cl => {
@@ -2355,20 +2359,34 @@ function runStartupSplash() {
   if (!splash) return;
 
   setTimeout(() => {
-    if (bar) bar.style.width = '62%';
-    if (status) status.textContent = 'Préparation de l’analyse matérielle...';
-  }, 340);
+    if (bar) bar.style.width = '68%';
+    if (status) status.textContent = 'Chargement de ton PC...';
+  }, 150);
 
   setTimeout(() => {
     if (bar) bar.style.width = '100%';
     if (status) status.textContent = 'Prêt.';
-  }, 880);
+  }, 380);
 
   setTimeout(() => {
     splash.classList.add('splash-exit');
     render(true);
-    setTimeout(() => splash.remove(), 460);
-  }, 1160);
+    setTimeout(() => splash.remove(), 280);
+  }, 520);
+}
+
+function hydrateCachedScan() {
+  try {
+    const raw = localStorage.getItem('drivr_cached_scan_v1');
+    if (!raw) return;
+    const cached = JSON.parse(raw);
+    if (cached && Array.isArray(cached.drivers) && cached.drivers.length > 0) {
+      state.scan = cached;
+      if (!state.backupPath && cached.defaultBackupPath) {
+        state.backupPath = cached.defaultBackupPath;
+      }
+    }
+  } catch {}
 }
 
 // ==================== STATIC SHELL & MACOS WINDOW CONTROLS ====================
@@ -2391,6 +2409,7 @@ document.getElementById('brandHome').addEventListener('click', () => goView('ove
 // Boot!
 applyTheme(state.darkMode, true);
 syncModeSwitch();
+hydrateCachedScan();
 render(false);
 runStartupSplash();
 runScan();

@@ -478,7 +478,7 @@ html, body {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  transition: opacity 0.44s var(--ease), transform 0.44s var(--ease), filter 0.44s var(--ease);
+  transition: opacity 0.26s var(--ease), transform 0.26s var(--ease), filter 0.26s var(--ease);
 }
 
 .app-splash.splash-exit {
