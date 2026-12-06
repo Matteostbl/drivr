@@ -682,23 +682,6 @@ async function restoreOptimizationDefaults() {
   }
 }
 
-async function toggleStartupApp(id, enable) {
-  state.busyAction = `startup-${id}`;
-  render();
-  try {
-    const res = await rpc('toggleStartupApp', { id, enable });
-    if (state.scan && res.logs) state.scan.logs = res.logs;
-    toast(res.message, res.success ? 'success' : 'error');
-    state.opt = await rpc('scanOptimization');
-    updateOptBadge();
-  } catch (err) {
-    toast(err.message, 'error');
-  } finally {
-    state.busyAction = null;
-    render();
-  }
-}
-
 // ==================== NAVIGATION WITH SMOOTH PAGE TRANSITIONS ====================
 let navTransitionTimer = null;
 
@@ -1783,8 +1766,6 @@ function renderOptimize() {
     : tweaks.filter(t => t.category === state.optFilter);
 
   const pendingAdminCount = tweaks.filter(t => t.requiresAdmin && !t.isEnabled).length;
-  const startups = o?.startupApps || [];
-  const activeStartupsCount = startups.filter(x => x.isEnabled).length;
 
   const impactBadge = (impact) => {
     if (impact === 'Élevé') return `<span class="badge badge-orange">Impact élevé</span>`;
@@ -1823,7 +1804,7 @@ function renderOptimize() {
       <div class="panel-card" style="align-items:center;padding:54px">
         <div class="eyebrow">Inspection système</div>
         <h2 style="font-size:22px;font-weight:700">Lecture des réglages Windows en cours...</h2>
-        <p class="page-subtitle">Vérification du plan d'alimentation, HAGS, Mode Jeu, Game DVR, priorité MMCSS et programmes au démarrage.</p>
+        <p class="page-subtitle">Vérification du plan d'alimentation, HAGS, Mode Jeu, Game DVR, priorité MMCSS et latence.</p>
       </div>
     ` : `
       <section class="metrics-strip stagger-card">
@@ -1898,43 +1879,6 @@ function renderOptimize() {
             `;
           }).join('')}
         </div>
-      </section>
-
-      <!-- SECTION 02: STARTUP APPS -->
-      <section class="panel-card">
-        <div class="section-header-row" style="margin-bottom:0">
-          <div>
-            <span class="eyebrow muted">${state.proMode ? '02 / Programmes au démarrage de Windows (StartupApproved)' : 'Programmes au démarrage'}</span>
-            <p class="page-subtitle" style="margin-top:2px">Désactive les logiciels inutiles qui tournent en arrière-plan dès l'allumage du PC (100 % réversible, identique au Gestionnaire des tâches).</p>
-          </div>
-          <span class="badge badge-neutral">${activeStartupsCount} actif${activeStartupsCount > 1 ? 's' : ''} / ${startups.length}</span>
-        </div>
-
-        ${startups.length === 0 ? `
-          <div class="explain-box" style="border-left-color:var(--status-ok)">
-            <div class="explain-title" style="color:var(--status-ok)">Démarrage léger</div>
-            <div class="explain-text">Aucun programme tiers lancé automatiquement via les clés de démarrage Windows.</div>
-          </div>
-        ` : `
-          <div>
-            ${startups.map(app => `
-              <div class="setting-row">
-                <div style="min-width:0;flex:1">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <span class="setting-title">${esc(app.name)}</span>
-                    <span class="badge ${app.isEnabled ? 'badge-neutral' : 'badge-ok'}">${app.isEnabled ? 'Actif au démarrage' : 'Désactivé'}</span>
-                    ${app.requiresAdmin ? `<span class="badge badge-neutral">Système</span>` : ''}
-                  </div>
-                  ${state.proMode ? `<div class="mono-val" style="font-size:11px;margin-top:4px;color:var(--text-tertiary);word-break:break-all">${esc(app.command)}</div>` : `<div class="setting-desc">Portée : ${esc(app.scope)}</div>`}
-                </div>
-                <label class="switch">
-                  <input type="checkbox" data-startup-id="${esc(app.id)}" ${app.isEnabled ? 'checked' : ''} ${state.busyAction ? 'disabled' : ''} />
-                  <span class="slider"></span>
-                </label>
-              </div>
-            `).join('')}
-          </div>
-        `}
       </section>
     `}
   `;
@@ -2305,9 +2249,6 @@ function bindEvents() {
   }));
   root.querySelectorAll('[data-opt-id]').forEach(cb => cb.addEventListener('change', (e) => {
     toggleOptimizationTweak(cb.dataset.optId, e.target.checked);
-  }));
-  root.querySelectorAll('[data-startup-id]').forEach(cb => cb.addEventListener('change', (e) => {
-    toggleStartupApp(cb.dataset.startupId, e.target.checked);
   }));
 
   // Settings & Mode Pro shortcuts

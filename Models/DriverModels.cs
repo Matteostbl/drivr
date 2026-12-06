@@ -276,7 +276,6 @@ public sealed class OptimizationScanResult
     public double RamTotalGb { get; set; }
     public int RamUsagePercent { get; set; }
     public List<OptimizationTweak> Tweaks { get; set; } = new();
-    public List<StartupAppItem> StartupApps { get; set; } = new();
 }
 
 public sealed class OptimizationTweak
@@ -291,14 +290,4 @@ public sealed class OptimizationTweak
     public bool IsEnabled { get; set; }
     public bool RequiresAdmin { get; set; }
     public bool RequiresReboot { get; set; }
-}
-
-public sealed class StartupAppItem
-{
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
-    public string Command { get; set; } = "";
-    public string Scope { get; set; } = "Utilisateur";
-    public bool IsEnabled { get; set; } = true;
-    public bool RequiresAdmin { get; set; }
 }

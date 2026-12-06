@@ -319,10 +319,6 @@ public sealed class MainForm : Form
                 ),
                 "applyGamingProfile" => await _optimizer.ApplyGamingProfileAsync(),
                 "restoreOptimizationDefaults" => await _optimizer.RestoreDefaultsAsync(),
-                "toggleStartupApp" => await _optimizer.ToggleStartupAppAsync(
-                    payload?["id"]?.GetValue<string>() ?? "",
-                    payload?["enable"]?.GetValue<bool>() ?? true
-                ),
                 "downloadAndInstallVendor" => await _gpuLive.DownloadAndLaunchInstallerAsync(
                     payload?["driverId"]?.GetValue<string>() ?? "",
                     payload?["url"]?.GetValue<string>() ?? "",

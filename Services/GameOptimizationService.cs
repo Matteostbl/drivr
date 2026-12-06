@@ -162,8 +162,7 @@ public sealed class GameOptimizationService
                 RamUsedGb = ramUsed,
                 RamTotalGb = ramTotal,
                 RamUsagePercent = ramPct,
-                Tweaks = tweaks,
-                StartupApps = ReadStartupApps()
+                Tweaks = tweaks
             };
         });
     }
@@ -329,56 +328,6 @@ public sealed class GameOptimizationService
         return new OperationResult { Success = reverted > 0 || skippedAdmin == 0, Message = msg, Logs = _audit.GetAll() };
     }
 
-    public async Task<OperationResult> ToggleStartupAppAsync(string id, bool enable)
-    {
-        return await Task.Run(() =>
-        {
-            var parts = id.Split('|', 2);
-            if (parts.Length != 2)
-                return new OperationResult { Success = false, Message = "Entrée de démarrage invalide.", Logs = _audit.GetAll() };
-
-            bool isMachine = parts[0].Equals("HKLM", StringComparison.OrdinalIgnoreCase);
-            string name = parts[1];
-
-            if (isMachine && !HardwareScannerService.IsRunningAsAdministrator())
-                return AdminRequiredResult($"le programme système « {name} »");
-
-            try
-            {
-                var root = isMachine ? Registry.LocalMachine : Registry.CurrentUser;
-                const string approvedPath = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-                using var key = root.CreateSubKey(approvedPath, true);
-                if (key == null)
-                    return new OperationResult { Success = false, Message = "Impossible d'ouvrir la clé StartupApproved.", Logs = _audit.GetAll() };
-
-                byte[] data = new byte[12];
-                if (enable)
-                {
-                    data[0] = 0x02; // Standard Windows enabled flag
-                }
-                else
-                {
-                    data[0] = 0x03; // Standard Windows disabled flag
-                    long ft = DateTime.UtcNow.ToFileTimeUtc();
-                    Buffer.BlockCopy(BitConverter.GetBytes(ft), 0, data, 4, 8);
-                }
-
-                key.SetValue(name, data, RegistryValueKind.Binary);
-                var msg = enable
-                    ? $"« {name} » réactivé au démarrage de Windows."
-                    : $"« {name} » désactivé au démarrage de Windows (libère CPU & RAM dès le lancement).";
-                _audit.Add("OPTIMIZE", msg, $"StartupApproved\\Run\\{name}={(enable ? "ON" : "OFF")}");
-                return new OperationResult { Success = true, Message = msg, Logs = _audit.GetAll() };
-            }
-            catch (Exception ex)
-            {
-                var err = $"Impossible de modifier « {name} » : {ex.Message}";
-                _audit.Add("ERROR", err);
-                return new OperationResult { Success = false, Message = err, Logs = _audit.GetAll() };
-            }
-        });
-    }
-
     // ==================== READ HELPERS ====================
 
     private static bool ReadGameMode()
@@ -504,55 +453,6 @@ public sealed class GameOptimizationService
         }
         catch { }
         return (0, 0, 0);
-    }
-
-    private static List<StartupAppItem> ReadStartupApps()
-    {
-        var items = new List<StartupAppItem>();
-        ReadRunHive(Registry.CurrentUser, "HKCU", "Utilisateur", false, items);
-        ReadRunHive(Registry.LocalMachine, "HKLM", "Système", true, items);
-        return items.OrderByDescending(i => i.IsEnabled).ThenBy(i => i.Name).ToList();
-    }
-
-    private static void ReadRunHive(RegistryKey root, string prefix, string scopeLabel, bool requiresAdmin, List<StartupAppItem> items)
-    {
-        try
-        {
-            using var runKey = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false);
-            if (runKey == null) return;
-
-            using var approvedKey = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", false);
-
-            foreach (var name in runKey.GetValueNames())
-            {
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var cmd = runKey.GetValue(name)?.ToString() ?? "";
-                if (string.IsNullOrWhiteSpace(cmd)) continue;
-
-                // Never list Windows Defender / SecurityHealth so user can't accidentally disable security
-                if (name.Contains("SecurityHealth", StringComparison.OrdinalIgnoreCase) ||
-                    cmd.Contains("SecurityHealthSystray", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                bool enabled = true;
-                if (approvedKey?.GetValue(name) is byte[] bytes && bytes.Length > 0)
-                {
-                    // Even first byte (0x02, 0x06) = enabled; odd (0x03, 0x07) = disabled
-                    enabled = (bytes[0] & 1) == 0;
-                }
-
-                items.Add(new StartupAppItem
-                {
-                    Id = $"{prefix}|{name}",
-                    Name = name,
-                    Command = cmd,
-                    Scope = scopeLabel,
-                    IsEnabled = enabled,
-                    RequiresAdmin = requiresAdmin
-                });
-            }
-        }
-        catch { }
     }
 
     private OperationResult AdminRequiredResult(string feature) => new()
