@@ -255,8 +255,12 @@ public sealed class MainForm : Form
                     BeginInvoke(() =>
                     {
                         var bg = dark ? Color.FromArgb(15, 15, 15) : Color.FromArgb(247, 247, 247);
-                        BackColor = bg;
-                        _webView.DefaultBackgroundColor = bg;
+                        if (BackColor != bg)
+                        {
+                            BackColor = bg;
+                            _webView.DefaultBackgroundColor = bg;
+                            Invalidate(true);
+                        }
                     });
                     SendResponse(reqId, true, new { dark });
                     return;

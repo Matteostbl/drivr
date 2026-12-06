@@ -2,6 +2,7 @@
    DRIVR V1.2 — Light & Dark Design System Tokens + Smooth Animations
    ========================================================================= */
 :root {
+  color-scheme: light;
   --bg-canvas: #F7F7F7;
   --bg-surface: #FFFFFF;
   --bg-surface-subtle: #EFEFEF;
@@ -46,6 +47,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: #0F0F0F;
   --bg-surface: #171717;
   --bg-surface-subtle: #222222;
@@ -82,7 +84,7 @@
 
 html, body {
   height: 100%;
-  background: var(--bg-canvas);
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-display);
   font-size: 14px;
@@ -90,7 +92,6 @@ html, body {
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
-  transition: background-color 0.28s var(--ease), color 0.28s var(--ease);
 }
 
 .window-frame {
@@ -112,7 +113,6 @@ html, body {
   padding: 0 18px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-default);
-  transition: background-color 0.28s var(--ease), border-color 0.28s var(--ease);
 }
 
 .titlebar-left {
@@ -274,7 +274,6 @@ html, body {
   justify-content: space-between;
   padding: 24px 18px 18px;
   overflow-y: auto;
-  transition: background-color 0.28s var(--ease), border-color 0.28s var(--ease);
 }
 
 .sidebar-top {
@@ -458,8 +457,7 @@ html, body {
   flex: 1;
   overflow-y: auto;
   padding: 34px 48px 52px;
-  background: var(--bg-canvas);
-  transition: background-color 0.28s var(--ease);
+  background-color: var(--bg-canvas);
 }
 
 .main-workspace::-webkit-scrollbar {
@@ -594,7 +592,6 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 26px;
-  will-change: opacity, transform;
   transition: opacity 0.12s ease, transform 0.12s ease;
 }
 

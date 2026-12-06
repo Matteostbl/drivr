@@ -132,8 +132,18 @@ function applyTheme(dark, notifyNative = true) {
   state.darkMode = !!dark;
   localStorage.setItem('drivr_dark', state.darkMode ? '1' : '0');
   document.documentElement.setAttribute('data-theme', state.darkMode ? 'dark' : 'light');
+
+  // Force WebView2 Chromium compositor to repaint every surface atomically on theme switch
+  const main = document.getElementById('mainScroll');
+  if (main) {
+    main.style.backgroundColor = state.darkMode ? '#0F0F0F' : '#F7F7F7';
+    void main.offsetHeight;
+    main.style.backgroundColor = '';
+  }
+
   const btn = document.getElementById('btnThemeQuick');
   if (btn) btn.innerHTML = state.darkMode ? ICONS.sun : ICONS.moon;
+  document.querySelectorAll('#setDarkMode').forEach(el => { el.checked = state.darkMode; });
   if (notifyNative) rpc('setTheme', { dark: state.darkMode }).catch(() => {});
 }
 
