@@ -263,3 +263,42 @@ public sealed class OperationResult
     public bool RebootRequired { get; set; }
     public List<AuditLogEntry> Logs { get; set; } = new();
 }
+
+public sealed class OptimizationScanResult
+{
+    public bool IsAdmin { get; set; }
+    public string ActivePowerPlanName { get; set; } = "Usage normal";
+    public string ActivePowerPlanGuid { get; set; } = "";
+    public int ScorePercent { get; set; }
+    public int AppliedCount { get; set; }
+    public int TotalCount { get; set; }
+    public double RamUsedGb { get; set; }
+    public double RamTotalGb { get; set; }
+    public int RamUsagePercent { get; set; }
+    public List<OptimizationTweak> Tweaks { get; set; } = new();
+    public List<StartupAppItem> StartupApps { get; set; } = new();
+}
+
+public sealed class OptimizationTweak
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Category { get; set; } = "cpu";        // "gpu" | "cpu" | "latency"
+    public string CategoryLabel { get; set; } = "";
+    public string Impact { get; set; } = "Élevé";        // "Élevé" | "Moyen" | "Latence"
+    public string DescriptionSimple { get; set; } = "";
+    public string TechnicalDetail { get; set; } = "";
+    public bool IsEnabled { get; set; }
+    public bool RequiresAdmin { get; set; }
+    public bool RequiresReboot { get; set; }
+}
+
+public sealed class StartupAppItem
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Command { get; set; } = "";
+    public string Scope { get; set; } = "Utilisateur";
+    public bool IsEnabled { get; set; } = true;
+    public bool RequiresAdmin { get; set; }
+}

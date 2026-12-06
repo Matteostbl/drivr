@@ -21,6 +21,7 @@ public sealed class MainForm : Form
     private readonly GpuLiveVersionService _gpuLive;
     private readonly SystemHealthService _health;
     private readonly WingetService _winget;
+    private readonly GameOptimizationService _optimizer;
     private SystemScanResult? _lastScan;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
@@ -53,6 +54,7 @@ public sealed class MainForm : Form
         _gpuLive = new GpuLiveVersionService(_audit);
         _health = new SystemHealthService(_audit);
         _winget = new WingetService(_audit);
+        _optimizer = new GameOptimizationService(_audit);
 
         Text = "DRIVR";
         FormBorderStyle = FormBorderStyle.None;
@@ -289,6 +291,17 @@ public sealed class MainForm : Form
                 "upgradeApp" => await _winget.UpgradePackageAsync(
                     payload?["packageId"]?.GetValue<string>() ?? "",
                     payload?["name"]?.GetValue<string>() ?? "Application"
+                ),
+                "scanOptimization" => await _optimizer.ScanAsync(),
+                "toggleOptimization" => await _optimizer.ToggleTweakAsync(
+                    payload?["id"]?.GetValue<string>() ?? "",
+                    payload?["enable"]?.GetValue<bool>() ?? true
+                ),
+                "applyGamingProfile" => await _optimizer.ApplyGamingProfileAsync(),
+                "restoreOptimizationDefaults" => await _optimizer.RestoreDefaultsAsync(),
+                "toggleStartupApp" => await _optimizer.ToggleStartupAppAsync(
+                    payload?["id"]?.GetValue<string>() ?? "",
+                    payload?["enable"]?.GetValue<bool>() ?? true
                 ),
                 "downloadAndInstallVendor" => await _gpuLive.DownloadAndLaunchInstallerAsync(
                     payload?["driverId"]?.GetValue<string>() ?? "",

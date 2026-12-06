@@ -30,6 +30,9 @@ const state = {
   apps: null,
   appsLoading: false,
   upgradingAppId: null,
+  opt: null,
+  optLoading: false,
+  optFilter: 'all',
   downloadState: null,
   catalogCache: {},
   catalogLoading: false,
@@ -102,6 +105,8 @@ const ICONS = {
   apps: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7.5" height="7.5" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" stroke="currentColor" stroke-width="1.8"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" stroke="currentColor" stroke-width="1.8"/></svg>`,
   copy: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><rect x="9" y="9" width="11" height="11" rx="2" stroke="currentColor" stroke-width="1.8"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="currentColor" stroke-width="1.8"/></svg>`,
   eyeOff: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.7 10.7 0 0 1 12 5c5 0 9.3 3.1 10.8 7-.5 1.3-1.4 2.6-2.5 3.6M6.5 6.5C4.5 7.9 3 9.8 2.2 12c1.5 3.9 5.8 7 9.8 7 1.6 0 3.1-.4 4.5-1.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+  zap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M13 2 4.5 13.5H12L11 22l8.5-11.5H12L13 2Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`,
+  reset: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0 0V3m0 5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
 
 function esc(str) {
@@ -590,6 +595,96 @@ async function createRestorePoint() {
   finally { state.busyAction = null; render(); }
 }
 
+// ==================== FPS OPTIMIZATION ACTIONS ====================
+function updateOptBadge() {
+  const pill = document.getElementById('navOptPill');
+  if (!pill || !state.opt) return;
+  pill.style.display = 'inline-flex';
+  pill.textContent = `${state.opt.appliedCount}/${state.opt.totalCount}`;
+}
+
+async function refreshOptimization() {
+  state.optLoading = true;
+  render();
+  try {
+    state.opt = await rpc('scanOptimization');
+    updateOptBadge();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.optLoading = false;
+    render();
+  }
+}
+
+async function toggleOptimizationTweak(id, enable) {
+  state.busyAction = `opt-${id}`;
+  render();
+  try {
+    const res = await rpc('toggleOptimization', { id, enable });
+    if (state.scan && res.logs) state.scan.logs = res.logs;
+    toast(res.message, res.success ? 'success' : 'error');
+    state.opt = await rpc('scanOptimization');
+    updateOptBadge();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.busyAction = null;
+    render();
+  }
+}
+
+async function applyGamingProfile() {
+  state.busyAction = 'opt-profile';
+  render();
+  try {
+    const res = await rpc('applyGamingProfile');
+    if (state.scan && res.logs) state.scan.logs = res.logs;
+    toast(res.message, res.success ? 'success' : 'info');
+    state.opt = await rpc('scanOptimization');
+    updateOptBadge();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.busyAction = null;
+    render();
+  }
+}
+
+async function restoreOptimizationDefaults() {
+  state.busyAction = 'opt-restore';
+  render();
+  try {
+    const res = await rpc('restoreOptimizationDefaults');
+    if (state.scan && res.logs) state.scan.logs = res.logs;
+    toast(res.message, res.success ? 'success' : 'info');
+    state.opt = await rpc('scanOptimization');
+    updateOptBadge();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.busyAction = null;
+    render();
+  }
+}
+
+async function toggleStartupApp(id, enable) {
+  state.busyAction = `startup-${id}`;
+  render();
+  try {
+    const res = await rpc('toggleStartupApp', { id, enable });
+    if (state.scan && res.logs) state.scan.logs = res.logs;
+    toast(res.message, res.success ? 'success' : 'error');
+    state.opt = await rpc('scanOptimization');
+    updateOptBadge();
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    state.busyAction = null;
+    render();
+  }
+}
+
 // ==================== NAVIGATION WITH SMOOTH PAGE TRANSITIONS ====================
 let navTransitionTimer = null;
 
@@ -625,6 +720,7 @@ function goView(view) {
     if (view === 'cleaner' && !state.cleaner) refreshCleaner();
     if (view === 'health' && !state.health) refreshHealth();
     if (view === 'apps' && !state.apps) refreshApps();
+    if (view === 'optimize' && !state.opt) refreshOptimization();
   });
 }
 
@@ -1663,6 +1759,173 @@ function renderCleaner() {
   `;
 }
 
+// ==================== SCREEN 04B: FPS & GAMING OPTIMIZATION ====================
+function renderOptimize() {
+  const o = state.opt;
+  const isAdmin = !!(o?.isAdmin ?? state.scan?.isAdmin);
+  const tweaks = o?.tweaks || [];
+  const filteredTweaks = state.optFilter === 'all'
+    ? tweaks
+    : tweaks.filter(t => t.category === state.optFilter);
+
+  const pendingAdminCount = tweaks.filter(t => t.requiresAdmin && !t.isEnabled).length;
+  const startups = o?.startupApps || [];
+  const activeStartupsCount = startups.filter(x => x.isEnabled).length;
+
+  const impactBadge = (impact) => {
+    if (impact === 'Élevé') return `<span class="badge badge-orange">Impact élevé</span>`;
+    if (impact === 'Latence') return `<span class="badge badge-ok">Input lag</span>`;
+    return `<span class="badge badge-neutral">Impact moyen</span>`;
+  };
+
+  return `
+    <header class="page-header">
+      <div class="page-title-col">
+        <span class="eyebrow">Performance &amp; latence gaming</span>
+        <h1 class="page-title">Optimisation FPS</h1>
+        <p class="page-subtitle">Réglages Windows vérifiés et 100 % réversibles pour stabiliser tes FPS, réduire l'input lag et alléger l'arrière-plan</p>
+      </div>
+      <div class="header-actions">
+        ${o && o.appliedCount < o.totalCount ? `
+          <button class="btn btn-primary" id="btnApplyGamingProfile" ${state.busyAction ? 'disabled' : ''}>
+            ${ICONS.zap} ${state.busyAction === 'opt-profile' ? 'Application...' : 'Appliquer le profil Gaming'}
+          </button>
+        ` : o ? `
+          <span class="badge badge-ok" style="height:40px;padding:0 16px;font-size:13px"><span class="status-dot ok"></span>Profil Gaming actif</span>
+        ` : ''}
+        ${o && o.appliedCount > 0 ? `
+          <button class="btn btn-outline" id="btnRestoreOptDefaults" ${state.busyAction ? 'disabled' : ''}>
+            ${ICONS.reset} ${state.busyAction === 'opt-restore' ? 'Restauration...' : 'Par défaut'}
+          </button>
+        ` : ''}
+        <button class="btn btn-outline" id="btnRefreshOpt" ${state.optLoading ? 'disabled' : ''}>
+          <span class="${state.optLoading ? 'spin' : ''}" style="display:flex">${ICONS.scan}</span>
+          ${state.optLoading ? 'Analyse...' : 'Actualiser'}
+        </button>
+      </div>
+    </header>
+
+    ${!o || state.optLoading ? `
+      <div class="panel-card" style="align-items:center;padding:54px">
+        <div class="eyebrow">Inspection système</div>
+        <h2 style="font-size:22px;font-weight:700">Lecture des réglages Windows en cours...</h2>
+        <p class="page-subtitle">Vérification du plan d'alimentation, HAGS, Mode Jeu, Game DVR, priorité MMCSS et programmes au démarrage.</p>
+      </div>
+    ` : `
+      <section class="metrics-strip stagger-card">
+        <div class="metric-cell">
+          <div class="metric-value ${o.scorePercent >= 75 ? '' : 'orange'}" style="${o.scorePercent >= 75 ? 'color:var(--status-ok)' : ''}">${o.scorePercent} %</div>
+          <div class="metric-label">Score Gaming</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-value">${o.appliedCount} / ${o.totalCount}</div>
+          <div class="metric-label">Optimisations actives</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-value" style="font-size:19px;line-height:1.25">${esc(o.activePowerPlanName)}</div>
+          <div class="metric-label">Plan d'alimentation actif</div>
+        </div>
+        <div class="metric-cell">
+          <div class="metric-value">${o.ramTotalGb > 0 ? `${o.ramUsedGb} / ${o.ramTotalGb} Go` : '—'}</div>
+          <div class="metric-label">Mémoire utilisée (${o.ramUsagePercent} %)</div>
+        </div>
+      </section>
+
+      ${!isAdmin && pendingAdminCount > 0 ? `
+        <div class="vendor-banner">
+          <div>
+            <div class="eyebrow" style="margin-bottom:3px">Réglages système disponibles</div>
+            <div style="font-size:14px;font-weight:700;color:var(--text-primary)">
+              ${pendingAdminCount} optimisation${pendingAdminCount > 1 ? 's avancées nécessitent' : ' avancée nécessite'} le mode Administrateur (HAGS, priorité MMCSS, réseau)
+            </div>
+            <div class="page-subtitle" style="margin-top:2px">Les autres réglages (Mode Jeu, Plan d'alimentation, Xbox DVR, Souris, Transparence) fonctionnent déjà sans droits admin.</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btnOptElevate">
+            ${ICONS.shield} Relancer en Administrateur
+          </button>
+        </div>
+      ` : ''}
+
+      <!-- SECTION 01: FPS & LATENCY TWEAKS -->
+      <section class="panel-card">
+        <div class="section-header-row" style="margin-bottom:4px;flex-wrap:wrap;gap:12px">
+          <div>
+            <span class="eyebrow muted">${state.proMode ? '01 / Réglages Windows FPS & Latence (100 % réversibles)' : 'Réglages FPS & Latence'}</span>
+            <p class="page-subtitle" style="margin-top:2px">Chaque interrupteur lit et modifie le vrai réglage Windows. Aucun bidouillage risqué.</p>
+          </div>
+          <div class="filter-pills">
+            <button class="filter-pill ${state.optFilter === 'all' ? 'active' : ''}" data-opt-filter="all">Tout (${tweaks.length})</button>
+            <button class="filter-pill ${state.optFilter === 'gpu' ? 'active' : ''}" data-opt-filter="gpu">GPU &amp; Affichage</button>
+            <button class="filter-pill ${state.optFilter === 'cpu' ? 'active' : ''}" data-opt-filter="cpu">Système &amp; CPU</button>
+            <button class="filter-pill ${state.optFilter === 'latency' ? 'active' : ''}" data-opt-filter="latency">Latence &amp; Entrées</button>
+          </div>
+        </div>
+
+        <div>
+          ${filteredTweaks.map(t => {
+            const lockedByAdmin = t.requiresAdmin && !isAdmin;
+            return `
+              <div class="setting-row">
+                <div style="min-width:0;flex:1">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span class="setting-title">${esc(t.name)}</span>
+                    ${impactBadge(t.impact)}
+                    ${t.requiresReboot ? `<span class="badge badge-neutral">Redémarrage</span>` : ''}
+                    ${lockedByAdmin ? `<span class="badge badge-neutral">Admin requis</span>` : ''}
+                  </div>
+                  <div class="setting-desc">${esc(t.descriptionSimple)}</div>
+                  ${state.proMode ? `<div class="mono-val" style="font-size:11px;margin-top:5px;color:var(--text-tertiary)">${esc(t.technicalDetail)}</div>` : ''}
+                </div>
+                <label class="switch" title="${lockedByAdmin ? 'Droits administrateur requis' : (t.isEnabled ? 'Activé' : 'Désactivé')}">
+                  <input type="checkbox" data-opt-id="${esc(t.id)}" ${t.isEnabled ? 'checked' : ''} ${state.busyAction ? 'disabled' : ''} />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+
+      <!-- SECTION 02: STARTUP APPS -->
+      <section class="panel-card">
+        <div class="section-header-row" style="margin-bottom:0">
+          <div>
+            <span class="eyebrow muted">${state.proMode ? '02 / Programmes au démarrage de Windows (StartupApproved)' : 'Programmes au démarrage'}</span>
+            <p class="page-subtitle" style="margin-top:2px">Désactive les logiciels inutiles qui tournent en arrière-plan dès l'allumage du PC (100 % réversible, identique au Gestionnaire des tâches).</p>
+          </div>
+          <span class="badge badge-neutral">${activeStartupsCount} actif${activeStartupsCount > 1 ? 's' : ''} / ${startups.length}</span>
+        </div>
+
+        ${startups.length === 0 ? `
+          <div class="explain-box" style="border-left-color:var(--status-ok)">
+            <div class="explain-title" style="color:var(--status-ok)">Démarrage léger</div>
+            <div class="explain-text">Aucun programme tiers lancé automatiquement via les clés de démarrage Windows.</div>
+          </div>
+        ` : `
+          <div>
+            ${startups.map(app => `
+              <div class="setting-row">
+                <div style="min-width:0;flex:1">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span class="setting-title">${esc(app.name)}</span>
+                    <span class="badge ${app.isEnabled ? 'badge-neutral' : 'badge-ok'}">${app.isEnabled ? 'Actif au démarrage' : 'Désactivé'}</span>
+                    ${app.requiresAdmin ? `<span class="badge badge-neutral">Système</span>` : ''}
+                  </div>
+                  ${state.proMode ? `<div class="mono-val" style="font-size:11px;margin-top:4px;color:var(--text-tertiary);word-break:break-all">${esc(app.command)}</div>` : `<div class="setting-desc">Portée : ${esc(app.scope)}</div>`}
+                </div>
+                <label class="switch">
+                  <input type="checkbox" data-startup-id="${esc(app.id)}" ${app.isEnabled ? 'checked' : ''} ${state.busyAction ? 'disabled' : ''} />
+                  <span class="slider"></span>
+                </label>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </section>
+    `}
+  `;
+}
+
 // ==================== SCREEN 05: BACKUP & TRANSPARENCY ====================
 function friendlyLogTag(tag) {
   const map = {
@@ -1670,6 +1933,7 @@ function friendlyLogTag(tag) {
     MS_UPDATE: 'Mise à jour',
     CATALOG: 'Versions',
     CLEANER: 'Nettoyage',
+    OPTIMIZE: 'Optimisation',
     BACKUP: 'Sauvegarde',
     RESTORE: 'Restauration',
     ROLLBACK: 'Retour',
@@ -2016,6 +2280,22 @@ function bindEvents() {
   root.querySelector('#btnExportAll')?.addEventListener('click', exportAllDrivers);
   root.querySelector('#btnRestoreFolder')?.addEventListener('click', restoreDrivers);
 
+  // FPS Optimization
+  root.querySelector('#btnRefreshOpt')?.addEventListener('click', refreshOptimization);
+  root.querySelector('#btnApplyGamingProfile')?.addEventListener('click', applyGamingProfile);
+  root.querySelector('#btnRestoreOptDefaults')?.addEventListener('click', restoreOptimizationDefaults);
+  root.querySelector('#btnOptElevate')?.addEventListener('click', () => rpc('restartAsAdmin'));
+  root.querySelectorAll('[data-opt-filter]').forEach(b => b.addEventListener('click', () => {
+    state.optFilter = b.dataset.optFilter;
+    render();
+  }));
+  root.querySelectorAll('[data-opt-id]').forEach(cb => cb.addEventListener('change', (e) => {
+    toggleOptimizationTweak(cb.dataset.optId, e.target.checked);
+  }));
+  root.querySelectorAll('[data-startup-id]').forEach(cb => cb.addEventListener('change', (e) => {
+    toggleStartupApp(cb.dataset.startupId, e.target.checked);
+  }));
+
   // Settings & Mode Pro shortcuts
   root.querySelector('#setProMode')?.addEventListener('change', (e) => setProMode(e.target.checked));
   root.querySelector('#btnSwitchToPro')?.addEventListener('click', () => setProMode(true));
@@ -2045,6 +2325,7 @@ function render(animate = false) {
   else if (state.view === 'health') root.innerHTML = renderHealth();
   else if (state.view === 'apps') root.innerHTML = renderApps();
   else if (state.view === 'cleaner') root.innerHTML = renderCleaner();
+  else if (state.view === 'optimize') root.innerHTML = renderOptimize();
   else if (state.view === 'backup') root.innerHTML = renderBackup();
   else if (state.view === 'settings') root.innerHTML = renderSettings();
   bindEvents();
